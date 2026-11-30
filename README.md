@@ -13,8 +13,14 @@ Open http://127.0.0.1:8000. Try **Try safe demo**, then **Check my understanding
 ## Optional OCR
 Install the Tesseract system engine, then `pip install -r requirements-ocr.txt`. If OCR is missing or uncertain, the app explicitly asks for manual verification. OCR is never treated as a confirmed prescription.
 
-## Voice
-Chrome/Edge support varies by device. Microphone recognition uses the browser Web Speech API with the selected Indian locale; speech playback uses SpeechSynthesis. Text fallback is always available. This is not a direct Wispr API integration: users can also focus the text field and dictate with Wispr Flow.
+## Voice and Wispr Flow
+
+DOSESUNO supports two voice-input paths:
+
+- **Wispr Flow (recommended on Brave and Mac):** click the “Dictate with Wispr Flow” button to focus the teach-back text box. On Mac, hold `Fn` to talk, or use `Fn + Space` for hands-free mode (shortcuts can be changed in Wispr Flow settings). Flow inserts its transcript into the focused field. Review and correct the transcript before submitting.
+- **Browser speech recognition:** the secondary microphone uses the Web Speech API and depends on browser support. It may work in Chrome/Edge and may be unavailable in Brave.
+
+Wispr Flow is a separate desktop dictation app, not an embedded DOSESUNO API integration. No DOSESUNO transcription API key or server-side speech service is used. Wispr Flow requires an internet connection and its free plan has a weekly word limit; check the current Flow plan in its app. Voice transcription may be processed by Wispr Flow under its privacy settings.
 
 ## Safety
 The demo uses fictional data and a simple rule-based comparison, not a medical-grade model. It never diagnoses, prescribes, calculates dosage or edits a prescription. A matching result is not proof of safe use. Unclear instructions must be confirmed by a qualified pharmacist or prescriber. Do not deploy with real patient data without security, privacy, consent and clinical governance review.
@@ -36,6 +42,3 @@ The demo uses fictional data and a simple rule-based comparison, not a medical-g
 ## Brave browser note
 
 The microphone permission API (`getUserMedia`) and speech-to-text recognition are separate browser capabilities. Brave may allow microphone access while not exposing, disabling, or blocking the Web Speech `SpeechRecognition` service. The app cannot force Brave to implement or enable that browser API. For this prototype, use Chrome for the in-app speech-to-text path. In Brave, use macOS Dictation or your keyboard's voice typing to enter text in the teach-back box, or try disabling Shields for this trusted site if Brave exposes the recognition API but blocks its service. Raw audio is not sent to the DOSESUNO FastAPI backend by this UI.
-=======
-# DOSESUNO
-
