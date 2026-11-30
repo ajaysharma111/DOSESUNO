@@ -53,3 +53,10 @@ This is a prototype, not a medical device. It does not diagnose, prescribe, calc
 
 ## API
 `GET /api/health`, `POST /api/compare`, `GET /api/reports`, `PATCH /api/reports/{id}/review`, `POST /api/ocr`, `POST /api/transcribe`.
+
+
+## Prescription OCR, translation and speech
+
+The prescription photo upload uses local Tesseract OCR when the optional OCR dependencies and Tesseract system binary are installed. OCR output is an unverified draft. The interface keeps the extracted original text separate from the translation and can read the translation aloud using the browser's speech synthesis voice for the selected language.
+
+Optional offline translation uses Argos Translate. Install `requirements-translation.txt` and install a compatible Argos English-to-target-language model package on the same machine. Translation is not enabled merely by installing the Python package: language model packages are required. No cloud translation API is called. If a model is missing, DOSESUNO reports that translation is unavailable rather than guessing. Medicine names, strengths, numbers, units, frequencies and timings must be checked with a pharmacist or prescriber.
