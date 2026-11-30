@@ -17,7 +17,7 @@
 <p class="small">Voice recognition and playback depend on browser/device language support. If unavailable, type your explanation.</p><div class="actions"><button class="btn soft" onclick="welcome()">🔊 Hear welcome</button><button class="btn outline" onclick="demo()">Try safe demo</button></div>
 <div class="step" style="margin-top:24px">02 · Prescription</div><h2>Show or enter the instruction</h2><p class="muted">Upload a clear photo. OCR output is only a draft and must be checked.</p><label>Prescription photo</label><input id="file" type="file" accept="image/*" capture="environment" class="field"><div class="actions"><button class="btn soft" onclick="ocr()">Read prescription image</button></div><p id="ocrmsg" class="muted"></p>
 <label>Medicine label (as written)</label><input id="medicine" class="field" placeholder="Medicine A — sample only"><label>Exact written instruction</label><textarea id="instruction" class="field" placeholder="Enter exact words from the prescription. Do not guess unclear handwriting."></textarea><div class="actions"><button class="btn soft" onclick="sayInstruction()">🔊 Read instruction aloud</button></div>
-<div class="step" style="margin-top:24px">03 · Teach-back</div><h2>Tell me what you understood</h2><p class="muted">Use Wispr Flow to dictate directly into this field. This works in Brave because Flow types into the focused text box; it does not depend on Brave's browser microphone API.</p><div class="center"><button class="btn primary" onclick="useWispr()">🎙 Dictate with Wispr Flow</button><div id="voiceState" class="small">Click the button, then use your Wispr Flow shortcut.</div><p class="small">Mac defaults: hold <b>Fn</b> to talk, or press <b>Fn + Space</b> for hands-free. Release/stop when finished.</p><button id="mic" class="btn outline" style="margin-top:8px" onclick="listen()">Use browser microphone (Chrome/Edge)</button></div><label>Your explanation</label><textarea id="words" class="field" placeholder="Example: Main subah ek aur raat ko ek tablet lunga..."></textarea><div class="actions"><button class="btn soft" onclick="sayWords()">🔊 Read my words</button><button class="btn primary" id="check" onclick="check()">Check my understanding →</button></div><div id="result" class="result" aria-live="polite"></div><div class="safety"><b>Safety:</b> DOSESUNO does not diagnose, prescribe, calculate doses or change prescriptions. A matching response is not proof of safe use. Confirm anything unclear or flagged with a qualified pharmacist or prescriber before acting.</div>
+<div class="step" style="margin-top:24px">03 · Teach-back</div><h2>Tell me what you understood</h2><p class="muted">Use Wispr Flow to dictate directly into this field. This works in Brave because Flow types into the focused text box; it does not depend on Brave's browser microphone API.</p><div class="center"><button class="btn primary" onclick="useWispr()">🎙 Dictate with Wispr Flow</button><div id="voiceState" class="small">Click the button, then use your Wispr Flow shortcut.</div><p class="small">Mac defaults: hold <b>Fn</b> to talk, or press <b>Fn + Space</b> for hands-free. Release/stop when finished.</p><button id="mic" class="btn outline" style="margin-top:8px" onclick="listen()">🎙 Record with local Whisper (Brave compatible)</button><p class="small">Records only while you choose, then transcribes on your own computer. First use downloads the Whisper model; later transcription can run offline.</p></div><label>Your explanation</label><textarea id="words" class="field" placeholder="Example: Main subah ek aur raat ko ek tablet lunga..."></textarea><div class="actions"><button class="btn soft" onclick="sayWords()">🔊 Read my words</button><button class="btn primary" id="check" onclick="check()">Check my understanding →</button></div><div id="result" class="result" aria-live="polite"></div><div class="safety"><b>Safety:</b> DOSESUNO does not diagnose, prescribe, calculate doses or change prescriptions. A matching response is not proof of safe use. Confirm anything unclear or flagged with a qualified pharmacist or prescriber before acting.</div>
 </div><aside class="card"><div class="step">How it works</div><h2>A conversation, not a form.</h2><div class="instruction"><span class="badge">01 · Listen</span><p>Hear the instruction read aloud.</p></div><div class="instruction"><span class="badge">02 · Explain back</span><p>Say how you understood it in your own words.</p></div><div class="instruction"><span class="badge">03 · Clarify</span><p>Get professional help if a difference or uncertainty is detected.</p></div><div class="instruction"><b>Fictional demo scenario</b><p>Written: “One tablet after breakfast.”</p><p>Patient: “Main subah ek aur raat ko ek tablet lunga.”</p><b style="color:#9a641f">Possible mismatch → professional clarification</b></div><p class="small">Never use sample instructions for real treatment.</p></aside></section>
 <section id="pharmacist" class="hidden" style="margin-top:16px"><div class="card"><div class="step">Professional workspace · Prototype</div><h2>Clarification reports</h2><p class="muted">Review teach-back mismatches and questions. This dashboard does not replace clinical judgement.</p><div id="reports"><div class="empty">No reports yet. Run the patient demo first.</div></div></div></section>
 <footer>DOSESUNO · Prototype only · Not a medical device or clinical decision system</footer></div><div id="toast" class="toast"></div>
@@ -51,79 +51,66 @@ function useWispr(){
  const field=$("words");
  field.focus();
  field.scrollIntoView({behavior:"smooth",block:"center"});
- micStatus("Text box is ready. Use Wispr Flow: hold Fn while speaking, or press Fn + Space for hands-free. Flow will type the transcript here. Review it before checking.");
- toast("Text box focused — start Wispr Flow dictation.");
+ micStatus("Text box focused. Start Wispr Flow using its configured shortcut. If Flow does not type into Brave, use the local Whisper recorder below.");
+ toast("Text box focused for Wispr Flow.");
 }
-let finalTranscript="",recordingRequested=false,restartTimer=null,sessionBase="";
+let mediaRecorder=null,audioChunks=[],micStream=null,recordingRequested=false;
 function micStatus(message){$("voiceState").textContent=message}
-function speechRecognitionAvailable(){return !!(window.SpeechRecognition||window.webkitSpeechRecognition)}
-function micErrorMessage(code){
- const messages={
-  "not-allowed":"Microphone permission is blocked. Click the site controls beside the address bar → Site settings → Microphone → Allow, then reload.",
-  "service-not-allowed":"The browser or speech service blocked recognition. Check Brave Shields/site permissions. If Brave does not support this recognition service, use device dictation in the text box or Chrome.",
-  "audio-capture":"No usable microphone was found. Check the selected input and macOS microphone privacy settings.",
-  "no-speech":"I am still waiting for speech. Speak clearly near the microphone; recording will remain active until you press Stop.",
-  "network":"The browser speech service needs an internet connection. Check your connection and retry.",
-  "language-not-supported":"This browser does not support recognition for the selected language. Try another supported language or device dictation.",
-  "aborted":"Recording stopped."
- };
- return messages[code]||("Speech recognition error ("+code+"). Check microphone permission and browser support.");
-}
-function finishListening(message){
- recordingRequested=false;busy=false;
- if(restartTimer){clearTimeout(restartTimer);restartTimer=null}
- $("mic").classList.remove("on");$("mic").textContent="🎙";
- if(message)micStatus(message);
-}
 function listen(){
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(recordingRequested){
   recordingRequested=false;
-  if(restartTimer){clearTimeout(restartTimer);restartTimer=null}
-  try{if(rec)rec.stop()}catch(e){}
-  finishListening($("words").value.trim()?"Recording stopped. Review the captured words before checking.":"Recording stopped. No words were captured.");
+  if(mediaRecorder&&mediaRecorder.state!=="inactive")mediaRecorder.stop();
+  $("mic").textContent="Transcribing locally…";$("mic").disabled=true;
+  micStatus("Recording stopped. Sending audio to local Whisper on this computer…");
   return;
  }
- if(!SR){
-  micStatus("Brave does not expose the Web Speech speech-recognition API in this session. The app cannot force-enable it. Use macOS Dictation (press Control twice, if enabled) or your keyboard's voice typing in the explanation box; Chrome is another option.");
-  return toast("In-app speech recognition is unavailable here. Use device dictation or Chrome.");
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+  micStatus("Audio recording is unavailable. Open DOSESUNO on localhost or HTTPS, allow microphone access, and use a supported browser.");
+  return toast("This browser cannot record audio here.");
  }
- recordingRequested=true;finalTranscript="";sessionBase=$("words").value.trim();
- rec=new SR();rec.lang=$("language").value;rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
- $("mic").classList.add("on");$("mic").textContent="■ Stop";
- micStatus("Starting microphone… Speak at your own pace. Press Stop when finished.");
- rec.onstart=()=>{busy=true;micStatus("Listening in "+$("language").selectedOptions[0].text+". You can keep speaking; press Stop when finished.")};
- rec.onresult=e=>{
-  let interim="";
-  for(let i=e.resultIndex;i<e.results.length;i++){
-   const phrase=e.results[i][0].transcript;
-   if(e.results[i].isFinal)finalTranscript+=phrase+" ";
-   else interim+=phrase;
-  }
-  $("words").value=[sessionBase,finalTranscript.trim(),interim.trim()].filter(Boolean).join(" ").replace(/\s+/g," ");
- };
- rec.onerror=e=>{
-  if(e.error==="no-speech"){
-   micStatus("Still listening. No speech detected yet—speak when ready, or press Stop.");
-   return;
-  }
-  if(e.error==="aborted"&&!recordingRequested)return;
-  const message=micErrorMessage(e.error);
-  finishListening(message);
- };
- rec.onend=()=>{
-  busy=false;
-  if(recordingRequested){
-   micStatus("Listening paused by the browser. Reconnecting microphone…");
-   restartTimer=setTimeout(()=>{
-    if(!recordingRequested)return;
-    try{rec.start()}catch(err){finishListening("The browser ended the voice session and would not restart it. Review any captured text or use device dictation.");}
-   },350);
-  }else{
-   finishListening($("words").value.trim()?"Voice captured. Review and correct the text before checking.":"No words captured. Tap the microphone to try again, or type your response.");
-  }
- };
- try{rec.start()}catch(err){finishListening("Could not start speech recognition: "+err.message)}
+ startLocalRecording();
+}
+async function startLocalRecording(){
+ try{
+  micStatus("Requesting microphone permission…");
+  micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  const mimeCandidates=["audio/webm;codecs=opus","audio/webm","audio/mp4","audio/ogg;codecs=opus"];
+  const mimeType=mimeCandidates.find(t=>MediaRecorder.isTypeSupported(t));
+  mediaRecorder=mimeType?new MediaRecorder(micStream,{mimeType}):new MediaRecorder(micStream);
+  audioChunks=[];recordingRequested=true;
+  mediaRecorder.ondataavailable=e=>{if(e.data&&e.data.size)audioChunks.push(e.data)};
+  mediaRecorder.onerror=()=>{recordingRequested=false;cleanupAudio();$("mic").disabled=false;$("mic").textContent="🎙 Record with local Whisper";micStatus("Recording failed. Check Brave microphone permission and try again.")};
+  mediaRecorder.onstop=async()=>{
+   recordingRequested=false;
+   const blob=new Blob(audioChunks,{type:mediaRecorder.mimeType||"audio/webm"});
+   cleanupAudio();
+   if(!blob.size){$("mic").disabled=false;$("mic").textContent="🎙 Record with local Whisper";micStatus("No audio captured. Try again.");return}
+   const form=new FormData();form.append("file",blob,"dosesuno-recording.webm");form.append("language",$("language").value);
+   try{
+    const response=await fetch("/api/transcribe",{method:"POST",body:form});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.detail||"Local transcription failed.");
+    if(data.ok){
+     const existing=$("words").value.trim();
+     $("words").value=[existing,data.text].filter(Boolean).join(existing?" ":"");
+     micStatus("Whisper transcript ready ("+(data.language||"language detected")+"). Review and correct it before checking.");
+     toast("Local Whisper transcription complete.");
+    }else micStatus(data.message||"No clear speech detected. Try again.");
+   }catch(err){micStatus(err.message);toast(err.message)}
+   finally{$("mic").disabled=false;$("mic").textContent="🎙 Record with local Whisper"}
+  };
+  mediaRecorder.start(250);
+  $("mic").textContent="■ Stop recording";$("mic").classList.add("on");
+  micStatus("Recording… Speak naturally, then press Stop recording. Audio is sent to your local DOSESUNO server for transcription.");
+ }catch(err){
+  cleanupAudio();recordingRequested=false;$("mic").disabled=false;$("mic").textContent="🎙 Record with local Whisper";
+  const msg=err.name==="NotAllowedError"?"Microphone permission denied. In Brave, open Site settings → Microphone → Allow, then reload. Also check macOS System Settings → Privacy & Security → Microphone.":err.name==="NotFoundError"?"No microphone was found. Connect or enable a microphone.":("Could not start microphone: "+err.message);
+  micStatus(msg);toast(msg);
+ }
+}
+function cleanupAudio(){
+ if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}
+ if($("mic"))$("mic").classList.remove("on");
 }
 async function ocr(){let f=$("file").files[0];if(!f)return toast("Choose a prescription photo first.");$("ocrmsg").textContent="Reading image…";let fd=new FormData();fd.append("file",f);try{let r=await fetch("/api/ocr",{method:"POST",body:fd}),d=await r.json();$("ocrmsg").textContent=d.message;if(d.ok){$("instruction").value=d.text;toast("OCR draft extracted. Verify carefully.")}}catch(e){$("ocrmsg").textContent="Image processing failed. Please enter verified text or ask a pharmacist."}}
 async function check(){let ins=$("instruction").value.trim(),words=$("words").value.trim();if(ins.length<3)return toast("Enter the exact written instruction.");if(!words)return toast("Please explain what you understood.");let b=$("check");b.disabled=true;b.textContent="Checking…";try{let r=await fetch("/api/compare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({language:$("language").value,medicine:$("medicine").value||"Medicine",instruction:ins,patient_words:words})}),d=await r.json();if(!r.ok)throw Error(d.detail||"Comparison failed");let title=d.outcome==="needs_clarification"?"⚠ Needs professional clarification":d.outcome==="appears_understood"?"✓ Key wording appears to match":"? Unclear — please try again";let el=$("result");el.className="result show "+d.outcome;el.innerHTML=`<h3>${title}</h3><p>${esc(d.reason)}</p>${d.questions.length?`<p><b>Ask your pharmacist or prescriber:</b><br>${d.questions.map(esc).join("<br>")}</p>`:""}<p class="small">Report ${esc(d.id)} · Automated prototype comparison, not medical verification.</p>`;if(d.outcome==="needs_clarification")speak("I noticed a possible difference. Please confirm with your pharmacist or doctor before taking the medicine.");else if(d.outcome==="unclear")speak("I could not understand that reliably. Please repeat or ask your pharmacist.");else speak("Some key wording appears to match. This is not medical verification.");}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent="Check my understanding →"}}
