@@ -26,6 +26,9 @@ class Compare(BaseModel):
  instruction:str=Field(min_length=3,max_length=1000)
  patient_words:str=Field(min_length=1,max_length=2000)
 class Review(BaseModel): reviewed:bool=True
+class TranslateRequest(BaseModel):
+ text:str=Field(min_length=1,max_length=5000)
+ target_language:str="hi-IN"
 def comparison(p,u):
  p=re.sub(r"\s+"," ",p.lower()).strip(); u=re.sub(r"\s+"," ",u.lower()).strip()
  once=["once daily","once a day","after breakfast","breakfast ke baad","nashta ke baad","only morning","sirf subah"]
@@ -64,6 +67,29 @@ def review(rid:str,x:Review):
   if not cur.rowcount: raise HTTPException(404,"Report not found")
   r=c.execute("SELECT * FROM reports WHERE id=?",(rid,)).fetchone()
  d=dict(r); d["questions"]=json.loads(d["questions"]); d["reviewed"]=bool(d["reviewed"]); return d
+
+_TRANSLATION_CODES={"hi-IN":"hi","mr-IN":"mr","gu-IN":"gu","bn-IN":"bn","ta-IN":"ta","te-IN":"te","kn-IN":"kn","ml-IN":"ml","pa-IN":"pa","or-IN":"or","ur-IN":"ur","as-IN":"as","en-IN":"en"}
+
+@app.post("/api/translate")
+def translate_text(x:TranslateRequest):
+ source=x.text.strip()
+ target=_TRANSLATION_CODES.get(x.target_language)
+ if not target:
+  raise HTTPException(400,"Unsupported target language.")
+ if target=="en":
+  return {"ok":True,"translation":source,"target_language":x.target_language,"message":"Text retained in English; no translation needed."}
+ try:
+  import argostranslate.translate
+  translated=argostranslate.translate.translate(source,"en",target)
+  if not translated or not translated.strip():
+   raise ValueError("Translation returned empty text.")
+  return {"ok":True,"translation":translated,"target_language":x.target_language,"message":"Machine translation draft. Verify all medicine names, strengths, numbers, units, frequencies and timings with a pharmacist or prescriber."}
+ except ImportError:
+  raise HTTPException(503,"Offline translation is not installed. Install requirements-translation.txt and the English-to-selected-language Argos model package.")
+ except Exception:
+  logging.exception("DOSESUNO local translation failed")
+  raise HTTPException(503,"No compatible offline English-to-selected-language translation model is installed. Do not rely on an automatic guess.")
+
 @app.post("/api/ocr")
 async def ocr(file:UploadFile=File(...)):
  if not file.content_type or not file.content_type.startswith("image/"): raise HTTPException(400,"Upload an image.")
