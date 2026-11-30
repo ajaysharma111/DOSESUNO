@@ -2,12 +2,12 @@
 Voice-first prescription understanding prototype. It uses browser speech recognition and speech synthesis, FastAPI, SQLite, optional Tesseract OCR, and a pharmacist review queue.
 
 ## Run
-```bash
+
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
-```
+
 Open http://127.0.0.1:8000. Try **Try safe demo**, then **Check my understanding**. The demo detects the sample extra-night-dose mismatch. Open Pharmacist review to inspect and mark the report reviewed.
 
 ## Optional OCR
@@ -36,3 +36,6 @@ The demo uses fictional data and a simple rule-based comparison, not a medical-g
 ## Brave browser note
 
 The microphone permission API (`getUserMedia`) and speech-to-text recognition are separate browser capabilities. Brave may allow microphone access while not exposing, disabling, or blocking the Web Speech `SpeechRecognition` service. The app cannot force Brave to implement or enable that browser API. For this prototype, use Chrome for the in-app speech-to-text path. In Brave, use macOS Dictation or your keyboard's voice typing to enter text in the teach-back box, or try disabling Shields for this trusted site if Brave exposes the recognition API but blocks its service. Raw audio is not sent to the DOSESUNO FastAPI backend by this UI.
+=======
+# DOSESUNO
+
