@@ -47,80 +47,76 @@ $("language").addEventListener("change",()=>{if(busy){try{rec.stop()}catch(e){}}
 function demo(){$("medicine").value="Medicine A (fictional demo)";$("instruction").value="One tablet after breakfast.";$("words").value="Main subah ek aur raat ko ek tablet lunga.";$("ocrmsg").textContent="Loaded fictional sample data. This is not a real prescription.";speak("This is a fictional example. The instruction says one tablet after breakfast.")}
 function sayInstruction(){if(!$("instruction").value.trim())return toast("Enter an instruction first.");speak($("instruction").value)}
 function sayWords(){if(!$("words").value.trim())return toast("Speak or type your explanation first.");speak($("words").value)}
-let finalTranscript="";
+let finalTranscript="",recordingRequested=false,restartTimer=null,sessionBase="";
 function micStatus(message){$("voiceState").textContent=message}
 function speechRecognitionAvailable(){return !!(window.SpeechRecognition||window.webkitSpeechRecognition)}
 function micErrorMessage(code){
  const messages={
-  "not-allowed":"Microphone permission is blocked. Click the lock icon beside the address bar → Site settings → Microphone → Allow, then reload.",
-  "service-not-allowed":"Speech recognition was blocked by the browser or recognition service. In Brave, Shields or browser policy may interfere; retry with Shields disabled for this trusted site or use Chrome/system dictation.",
-  "audio-capture":"No microphone was found. Connect/enable a microphone and check macOS microphone privacy settings.",
-  "no-speech":"No speech detected. Move closer to the microphone and try again.",
-  "network":"Speech recognition needs a network connection in this browser. Check your internet and retry.",
-  "language-not-supported":"This browser does not support speech recognition for the selected language. Try a supported language, Chrome, or system dictation; otherwise type the response.",
+  "not-allowed":"Microphone permission is blocked. Click the site controls beside the address bar → Site settings → Microphone → Allow, then reload.",
+  "service-not-allowed":"The browser or speech service blocked recognition. Check Brave Shields/site permissions. If Brave does not support this recognition service, use device dictation in the text box or Chrome.",
+  "audio-capture":"No usable microphone was found. Check the selected input and macOS microphone privacy settings.",
+  "no-speech":"I am still waiting for speech. Speak clearly near the microphone; recording will remain active until you press Stop.",
+  "network":"The browser speech service needs an internet connection. Check your connection and retry.",
+  "language-not-supported":"This browser does not support recognition for the selected language. Try another supported language or device dictation.",
   "aborted":"Recording stopped."
  };
- return messages[code]||("Microphone error ("+code+"). Check permission, microphone input, and browser support.");
+ return messages[code]||("Speech recognition error ("+code+"). Check microphone permission and browser support.");
 }
-async function listen(){
+function finishListening(message){
+ recordingRequested=false;busy=false;
+ if(restartTimer){clearTimeout(restartTimer);restartTimer=null}
+ $("mic").classList.remove("on");$("mic").textContent="🎙";
+ if(message)micStatus(message);
+}
+function listen(){
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(busy){try{rec.stop()}catch(e){}return}
- if(!SR){micStatus("This browser does not expose the Web Speech speech-recognition API. Brave may block or omit this feature. Use Chrome for in-app voice recognition, or use macOS Dictation / your keyboard's voice typing in the text box.");return toast("In-app speech recognition is unavailable in this browser. Use Chrome or system dictation.")}
- if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
-  micStatus("Microphone access requires HTTPS or localhost. Open this app at http://127.0.0.1:8000 or use HTTPS.");
+ if(recordingRequested){
+  recordingRequested=false;
+  if(restartTimer){clearTimeout(restartTimer);restartTimer=null}
+  try{if(rec)rec.stop()}catch(e){}
+  finishListening($("words").value.trim()?"Recording stopped. Review the captured words before checking.":"Recording stopped. No words were captured.");
   return;
  }
- try{
-  micStatus("Checking microphone permission…");
-  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
-  stream.getTracks().forEach(track=>track.stop());
- }catch(err){
-  const code=err.name==="NotAllowedError"?"not-allowed":err.name==="NotFoundError"?"audio-capture":err.name==="NotReadableError"?"audio-capture":err.name;
-  micStatus(micErrorMessage(code));return;
+ if(!SR){
+  micStatus("Brave does not expose the Web Speech speech-recognition API in this session. The app cannot force-enable it. Use macOS Dictation (press Control twice, if enabled) or your keyboard's voice typing in the explanation box; Chrome is another option.");
+  return toast("In-app speech recognition is unavailable here. Use device dictation or Chrome.");
  }
- try{
-  rec=new SR();
-  rec.lang=$("language").value;
-  rec.interimResults=true;
-  rec.continuous=false;
-  rec.maxAlternatives=1;
-  finalTranscript="";
-  const base=$("words").value.trim();
-  rec.onstart=()=>{
-   busy=true;
-   $("mic").classList.add("on");
-   $("mic").textContent="■ Stop";
-   micStatus("Listening in "+$("language").selectedOptions[0].text+"… Speak clearly, then pause.");
-  };
-  rec.onresult=e=>{
-   let interim="";
-   for(let i=0;i<e.results.length;i++){
-    const phrase=e.results[i][0].transcript;
-    if(e.results[i].isFinal) finalTranscript+=phrase+" ";
-    else interim+=phrase;
-   }
-   $("words").value=[base,finalTranscript.trim(),interim.trim()].filter(Boolean).join(" ").replace(/\\s+/g," ");
-  };
-  rec.onerror=e=>{
-   busy=false;
-   $("mic").classList.remove("on");
-   $("mic").textContent="🎙";
-   micStatus(micErrorMessage(e.error));
-  };
-  rec.onend=()=>{
-   busy=false;
-   $("mic").classList.remove("on");
-   $("mic").textContent="🎙";
-   if($("words").value.trim())micStatus("Voice captured. Please review and correct the text before checking.");
-   else if(!$("voiceState").textContent.startsWith("Microphone")&&!$("voiceState").textContent.startsWith("This browser"))micStatus("No words captured. Tap the microphone and try again, or type your response.");
-  };
-  rec.start();
- }catch(err){
+ recordingRequested=true;finalTranscript="";sessionBase=$("words").value.trim();
+ rec=new SR();rec.lang=$("language").value;rec.interimResults=true;rec.continuous=true;rec.maxAlternatives=1;
+ $("mic").classList.add("on");$("mic").textContent="■ Stop";
+ micStatus("Starting microphone… Speak at your own pace. Press Stop when finished.");
+ rec.onstart=()=>{busy=true;micStatus("Listening in "+$("language").selectedOptions[0].text+". You can keep speaking; press Stop when finished.")};
+ rec.onresult=e=>{
+  let interim="";
+  for(let i=e.resultIndex;i<e.results.length;i++){
+   const phrase=e.results[i][0].transcript;
+   if(e.results[i].isFinal)finalTranscript+=phrase+" ";
+   else interim+=phrase;
+  }
+  $("words").value=[sessionBase,finalTranscript.trim(),interim.trim()].filter(Boolean).join(" ").replace(/\s+/g," ");
+ };
+ rec.onerror=e=>{
+  if(e.error==="no-speech"){
+   micStatus("Still listening. No speech detected yet—speak when ready, or press Stop.");
+   return;
+  }
+  if(e.error==="aborted"&&!recordingRequested)return;
+  const message=micErrorMessage(e.error);
+  finishListening(message);
+ };
+ rec.onend=()=>{
   busy=false;
-  $("mic").classList.remove("on");
-  $("mic").textContent="🎙";
-  micStatus("Could not start microphone: "+err.message);
- }
+  if(recordingRequested){
+   micStatus("Listening paused by the browser. Reconnecting microphone…");
+   restartTimer=setTimeout(()=>{
+    if(!recordingRequested)return;
+    try{rec.start()}catch(err){finishListening("The browser ended the voice session and would not restart it. Review any captured text or use device dictation.");}
+   },350);
+  }else{
+   finishListening($("words").value.trim()?"Voice captured. Review and correct the text before checking.":"No words captured. Tap the microphone to try again, or type your response.");
+  }
+ };
+ try{rec.start()}catch(err){finishListening("Could not start speech recognition: "+err.message)}
 }
 async function ocr(){let f=$("file").files[0];if(!f)return toast("Choose a prescription photo first.");$("ocrmsg").textContent="Reading image…";let fd=new FormData();fd.append("file",f);try{let r=await fetch("/api/ocr",{method:"POST",body:fd}),d=await r.json();$("ocrmsg").textContent=d.message;if(d.ok){$("instruction").value=d.text;toast("OCR draft extracted. Verify carefully.")}}catch(e){$("ocrmsg").textContent="Image processing failed. Please enter verified text or ask a pharmacist."}}
 async function check(){let ins=$("instruction").value.trim(),words=$("words").value.trim();if(ins.length<3)return toast("Enter the exact written instruction.");if(!words)return toast("Please explain what you understood.");let b=$("check");b.disabled=true;b.textContent="Checking…";try{let r=await fetch("/api/compare",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({language:$("language").value,medicine:$("medicine").value||"Medicine",instruction:ins,patient_words:words})}),d=await r.json();if(!r.ok)throw Error(d.detail||"Comparison failed");let title=d.outcome==="needs_clarification"?"⚠ Needs professional clarification":d.outcome==="appears_understood"?"✓ Key wording appears to match":"? Unclear — please try again";let el=$("result");el.className="result show "+d.outcome;el.innerHTML=`<h3>${title}</h3><p>${esc(d.reason)}</p>${d.questions.length?`<p><b>Ask your pharmacist or prescriber:</b><br>${d.questions.map(esc).join("<br>")}</p>`:""}<p class="small">Report ${esc(d.id)} · Automated prototype comparison, not medical verification.</p>`;if(d.outcome==="needs_clarification")speak("I noticed a possible difference. Please confirm with your pharmacist or doctor before taking the medicine.");else if(d.outcome==="unclear")speak("I could not understand that reliably. Please repeat or ask your pharmacist.");else speak("Some key wording appears to match. This is not medical verification.");}catch(e){toast(e.message)}finally{b.disabled=false;b.textContent="Check my understanding →"}}
