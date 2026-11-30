@@ -19,24 +19,8 @@ Open http://127.0.0.1:8000.
 ### 1. Wispr Flow
 The **Dictate with Wispr Flow** button focuses the teach-back text field. Start Wispr Flow with the shortcut configured in its desktop app. Flow types into the focused field. Wispr Flow is a separate desktop application, not an embedded DOSESUNO service.
 
-### 2. Built-in Local Whisper (Brave-compatible recording path)
-The **Record with local Whisper** button uses standard browser microphone recording APIs (`getUserMedia` + `MediaRecorder`), not the Web Speech API. It records only after the user presses the button and sends the recording to the DOSESUNO backend running on your Mac. The backend transcribes locally using faster-whisper.
-
-Install the optional dependency:
-
-```bash
-pip install -r requirements-whisper.txt
-```
-
-Then start the app:
-
-```bash
-uvicorn app.main:app --reload
-```
-
-On first transcription, faster-whisper downloads the selected model (default: `base`). The first download requires internet. Once cached, transcription runs locally and can work offline. Change the model with `DOSESUNO_WHISPER_MODEL` (for example, `small` for a larger/slower model). Audio is held in a temporary file only during transcription and deleted afterward; it is not retained in reports.
-
-**Microphone access:** open `http://127.0.0.1:8000` or HTTPS, allow microphone access in Brave, and allow the browser/terminal in macOS System Settings → Privacy & Security → Microphone. If the backend is deployed remotely, audio is processed on that remote server, not on your Mac.
+### 2. Browser microphone
+The **Record** button uses the original browser speech-recognition interface when supported by Brave and the browser speech service. It requests microphone access and recognizes speech in the patient's selected language. Availability and language accuracy depend on the browser/device and may require an internet connection. If unavailable, use Wispr Flow or type the response. This browser recognition is not the local Whisper backend.
 
 ### Troubleshooting
 - Brave: site controls → Site settings → Microphone → Allow, then reload.
