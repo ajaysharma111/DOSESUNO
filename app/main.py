@@ -1,7 +1,7 @@
 import json, re, sqlite3, uuid, os, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -94,7 +94,7 @@ def _transcribe_local_audio(audio_path: str, language: str | None):
  return transcript, info.language
 
 @app.post("/api/transcribe")
-async def transcribe(file: UploadFile=File(...), language: str="auto"):
+async def transcribe(file: UploadFile=File(...), language: str=Form("auto")):
  data=await file.read()
  if not data: raise HTTPException(400,"No audio was received.")
  if len(data)>20*1024*1024: raise HTTPException(413,"Audio must be under 20 MB.")
