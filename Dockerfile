@@ -1,26 +1,21 @@
 FROM python:3.12-slim
 
-ENV PYTHONDONTWRITEBYTECODE=1 \\
-    PYTHONUNBUFFERED=1 \\
-    PIP_NO_CACHE_DIR=1 \\
-    DOSESUNO_DB_PATH=/data/dosesuno.db
+ENV PYTHONDONTWRITEBYTECODE=1
+ENV PYTHONUNBUFFERED=1
+ENV PIP_NO_CACHE_DIR=1
+ENV DOSESUNO_DB_PATH=/data/dosesuno.db
 
 WORKDIR /app
 
-# Tesseract enables optional local prescription OCR (English + Hindi data).
-RUN apt-get update && apt-get install -y --no-install-recommends \\
-    tesseract-ocr \\
-    tesseract-ocr-eng \\
-    tesseract-ocr-hin \\
-    && rm -rf /var/lib/apt/lists/*
+# Optional local OCR support for English and Hindi prescriptions.
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-hin && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt requirements-ocr.txt ./
 RUN pip install --no-cache-dir -r requirements-ocr.txt
 
 COPY . .
 
-RUN mkdir -p /data && useradd --create-home --uid 10001 appuser \\
-    && chown -R appuser:appuser /app /data
+RUN mkdir -p /data && useradd --create-home --uid 10001 appuser && chown -R appuser:appuser /app /data
 USER appuser
 
 EXPOSE 8000
