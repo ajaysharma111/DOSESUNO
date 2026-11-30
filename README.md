@@ -59,6 +59,15 @@ Optional offline translation uses Argos Translate. Install `requirements-transla
 
 Install Tesseract and Python dependencies with `brew install tesseract`, `pip install -r requirements-ocr.txt`, and `pip install -r requirements-translation.txt`. Tesseract language data must be installed separately for the prescription language (for example, eng, hin, mar). Offline Argos language-pair model packages must also be installed for the exact source-to-target pair. `GET /api/translation/languages` lists installed offline pairs. The app does not silently substitute a different language or call a paid/cloud translation API.
 
+Install a free offline Argos pair with the helper (internet is needed only to download the model once):
+
+```bash
+python scripts/install_translation_models.py en hi
+python scripts/install_translation_models.py hi en
+```
+
+Only install pairs that the Argos catalogue actually provides. For other languages, replace the codes with the relevant source/target codes; the helper reports clearly if a pair is unavailable.
+
 ### Privacy boundary
 
 The prescription image is not saved. Teach-back reports are stored in a local SQLite database and include the written instruction and patient's explanation. This hackathon prototype has no patient authentication, encryption, access controls, or retention policy; use fictional/sample data for public demos and do not upload real identifiable patient records.
