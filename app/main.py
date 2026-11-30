@@ -28,6 +28,7 @@ class Compare(BaseModel):
 class Review(BaseModel): reviewed:bool=True
 class TranslateRequest(BaseModel):
  text:str=Field(min_length=1,max_length=5000)
+ source_language:str="en-IN"
  target_language:str="hi-IN"
 def comparison(p,u):
  p=re.sub(r"\s+"," ",p.lower()).strip(); u=re.sub(r"\s+"," ",u.lower()).strip()
@@ -68,44 +69,92 @@ def review(rid:str,x:Review):
   r=c.execute("SELECT * FROM reports WHERE id=?",(rid,)).fetchone()
  d=dict(r); d["questions"]=json.loads(d["questions"]); d["reviewed"]=bool(d["reviewed"]); return d
 
-_TRANSLATION_CODES={"hi-IN":"hi","mr-IN":"mr","gu-IN":"gu","bn-IN":"bn","ta-IN":"ta","te-IN":"te","kn-IN":"kn","ml-IN":"ml","pa-IN":"pa","or-IN":"or","ur-IN":"ur","as-IN":"as","en-IN":"en"}
+_TRANSLATION_CODES={"hi-IN":"hi","en-IN":"en","mr-IN":"mr","gu-IN":"gu","bn-IN":"bn","ta-IN":"ta","te-IN":"te","kn-IN":"kn","ml-IN":"ml","pa-IN":"pa","or-IN":"or","ur-IN":"ur","as-IN":"as"}
+
+@app.get("/api/translation/languages")
+def translation_languages():
+ try:
+  import argostranslate.translate
+  langs=argostranslate.translate.get_installed_languages()
+  pairs=[]
+  for source in langs:
+   for target in source.get_translation(langs):
+    pairs.append({"source":source.code,"target":target.code})
+  return {"ok":True,"installed_languages":sorted({x.code for x in langs}),"pairs":pairs,"offline":True}
+ except ImportError:
+  return {"ok":False,"installed_languages":[],"pairs":[],"offline":True,"message":"Install requirements-translation.txt and offline language model packages."}
 
 @app.post("/api/translate")
 def translate_text(x:TranslateRequest):
  source=x.text.strip()
- target=_TRANSLATION_CODES.get(x.target_language)
- if not target:
-  raise HTTPException(400,"Unsupported target language.")
- if target=="en":
-  return {"ok":True,"translation":source,"target_language":x.target_language,"message":"Text retained in English; no translation needed."}
+ source_code=_TRANSLATION_CODES.get(x.source_language)
+ target_code=_TRANSLATION_CODES.get(x.target_language)
+ if not source_code or not target_code:
+  raise HTTPException(400,"Unsupported source or target language.")
+ if source_code==target_code:
+  return {"ok":True,"translation":source,"source_language":x.source_language,"target_language":x.target_language,"message":"Source and selected languages match; original text retained."}
  try:
   import argostranslate.translate
-  translated=argostranslate.translate.translate(source,"en",target)
+  translated=argostranslate.translate.translate(source,source_code,target_code)
   if not translated or not translated.strip():
    raise ValueError("Translation returned empty text.")
-  return {"ok":True,"translation":translated,"target_language":x.target_language,"message":"Machine translation draft. Verify all medicine names, strengths, numbers, units, frequencies and timings with a pharmacist or prescriber."}
+  return {"ok":True,"translation":translated,"source_language":x.source_language,"target_language":x.target_language,"message":"Offline machine-translation draft. Medicine names, strengths, numbers, units, frequencies, negations and timings may be mistranslated. Compare with the original and confirm with a pharmacist or prescriber."}
  except ImportError:
-  raise HTTPException(503,"Offline translation is not installed. Install requirements-translation.txt and the English-to-selected-language Argos model package.")
+  raise HTTPException(503,"Offline translation engine is not installed. Install requirements-translation.txt and the required language-pair model.")
  except Exception:
   logging.exception("DOSESUNO local translation failed")
-  raise HTTPException(503,"No compatible offline English-to-selected-language translation model is installed. Do not rely on an automatic guess.")
+  raise HTTPException(503,"The required offline language-pair model is not installed. The original text has not been changed.")
+_OCR_LANGUAGES={"en-IN":"eng","hi-IN":"hin","mr-IN":"mar","gu-IN":"guj","bn-IN":"ben","ta-IN":"tam","te-IN":"tel","kn-IN":"kan","ml-IN":"mal","pa-IN":"pan","or-IN":"ori","ur-IN":"urd","as-IN":"asm"}
 
 @app.post("/api/ocr")
-async def ocr(file:UploadFile=File(...)):
- if not file.content_type or not file.content_type.startswith("image/"): raise HTTPException(400,"Upload an image.")
+async def ocr(file:UploadFile=File(...), language:str=Form("en-IN")):
+ if not file.content_type or not file.content_type.startswith("image/"):
+  raise HTTPException(400,"Upload a prescription image.")
  data=await file.read()
+ if not data: raise HTTPException(400,"The uploaded image is empty.")
  if len(data)>8*1024*1024: raise HTTPException(413,"Image must be under 8 MB.")
  try:
-  from PIL import Image
+  from PIL import Image, ImageOps, ImageEnhance
   import pytesseract, io
-  text=pytesseract.image_to_string(Image.open(io.BytesIO(data)).convert("RGB")).strip()
-  if len(text)<8: return {"ok":False,"text":"","message":"Could not read clearly. Upload a clearer image or ask a pharmacist."}
-  return {"ok":True,"text":text,"message":"OCR draft only. Verify every word against the original or with a pharmacist."}
+  try:
+   image=Image.open(io.BytesIO(data))
+   image.verify()
+   image=Image.open(io.BytesIO(data)).convert("RGB")
+  except Exception:
+   raise HTTPException(400,"This image could not be opened. Try a clear JPG or PNG photo.")
+  if image.width*image.height>24000000:
+   raise HTTPException(413,"Image dimensions are too large. Please resize the photo and retry.")
+  image=ImageOps.grayscale(image)
+  image=ImageOps.autocontrast(image)
+  image=ImageEnhance.Contrast(image).enhance(1.5)
+  if image.width<1400:
+   scale=1400/image.width
+   image=image.resize((1400,int(image.height*scale)))
+  lang=_OCR_LANGUAGES.get(language,"eng")
+  installed=set(pytesseract.get_languages(config=""))
+  if lang not in installed:
+   return {"ok":False,"text":"","confidence":0,"needs_review":True,"message":f"OCR language data '{lang}' is not installed. Install the matching Tesseract language pack or choose English, then enter text manually if needed."}
+  rows=pytesseract.image_to_data(image,lang=lang,config="--oem 1 --psm 6",output_type=pytesseract.Output.DICT)
+  words=[]; confidences=[]
+  for word,conf in zip(rows["text"],rows["conf"]):
+   word=word.strip()
+   try: score=float(conf)
+   except (TypeError,ValueError): score=-1
+   if word:
+    words.append(word)
+    if score>=0: confidences.append(score)
+  extracted=" ".join(words).strip()
+  confidence=round(sum(confidences)/len(confidences),1) if confidences else 0
+  if len(extracted)<4:
+   return {"ok":False,"text":"","confidence":confidence,"needs_review":True,"message":"The image text could not be read reliably. Handwriting may not be supported. Retake a sharp, well-lit photo or type only what you can verify; ask a pharmacist about unclear text."}
+  return {"ok":True,"text":extracted,"confidence":confidence,"needs_review":True,"message":"Unverified OCR draft. The confidence score is not proof of correct handwriting recognition. Compare every medicine name, strength, number, unit, frequency and timing with the original prescription. Never guess unclear text."}
+ except HTTPException:
+  raise
  except ImportError:
-  return {"ok":False,"text":"","message":"OCR is not installed. Enter the exact written instruction manually after verification."}
+  return {"ok":False,"text":"","confidence":0,"needs_review":True,"message":"Local OCR is not installed. Install Tesseract and requirements-ocr.txt, then retry or enter verified text manually."}
  except Exception:
-  return {"ok":False,"text":"","message":"Image could not be read reliably. Try a clearer photo or ask a pharmacist."}
-
+  logging.exception("DOSESUNO local OCR failed")
+  return {"ok":False,"text":"","confidence":0,"needs_review":True,"message":"The image could not be processed reliably. Try a clearer photo or ask a pharmacist."}
 
 # Local Whisper model is loaded only when the first audio transcription is requested.
 _whisper_model = None
