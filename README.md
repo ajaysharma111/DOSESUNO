@@ -60,3 +60,21 @@ This is a prototype, not a medical device. It does not diagnose, prescribe, calc
 The prescription photo upload uses local Tesseract OCR when the optional OCR dependencies and Tesseract system binary are installed. OCR output is an unverified draft. The interface keeps the extracted original text separate from the translation and can read the translation aloud using the browser's speech synthesis voice for the selected language.
 
 Optional offline translation uses Argos Translate. Install `requirements-translation.txt` and install a compatible Argos English-to-target-language model package on the same machine. Translation is not enabled merely by installing the Python package: language model packages are required. No cloud translation API is called. If a model is missing, DOSESUNO reports that translation is unavailable rather than guessing. Medicine names, strengths, numbers, units, frequencies and timings must be checked with a pharmacist or prescriber.
+
+
+## Patient journey and safety gates
+
+1. Select the language the patient wants to hear and the language printed on the prescription.
+2. Upload a clear prescription image. The image is processed in memory; DOSESUNO does not retain the uploaded image.
+3. Local Tesseract OCR extracts a draft. Its confidence score is an OCR-engine signal, not a measure of handwriting correctness. Handwritten prescriptions can be misread or not read at all.
+4. The patient or caregiver must compare and correct every extracted word against the original and tick the verification box. If a medicine name, strength, number, unit, frequency, negation or timing is unclear, stop and ask a pharmacist/prescriber. Do not translate or act on a guess.
+5. DOSESUNO can translate the checked text using an installed offline Argos language-pair model and read the translation aloud using the browser's available speech voice. Translation is a draft, not medical advice or a verified interpretation. The original text remains available for comparison.
+6. The patient explains what they understood using Wispr Flow, the browser microphone when supported, or typing. The heuristic teach-back result is only a prompt for professional clarification; it is not a clinical safety check.
+
+### Local OCR and translation setup
+
+Install Tesseract and Python dependencies with `brew install tesseract`, `pip install -r requirements-ocr.txt`, and `pip install -r requirements-translation.txt`. Tesseract language data must be installed separately for the prescription language (for example, eng, hin, mar). Offline Argos language-pair model packages must also be installed for the exact source-to-target pair. `GET /api/translation/languages` lists installed offline pairs. The app does not silently substitute a different language or call a paid/cloud translation API.
+
+### Privacy boundary
+
+The prescription image is not saved. Teach-back reports are stored in a local SQLite database and include the written instruction and patient's explanation. This hackathon prototype has no patient authentication, encryption, access controls, or retention policy; use fictional/sample data for public demos and do not upload real identifiable patient records.
