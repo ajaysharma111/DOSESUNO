@@ -86,13 +86,20 @@ function speak(text,locale=$("language").value){
   return toast("Speech playback is unavailable in this browser.");
  }
  const synth=window.speechSynthesis;
- speechActive=false;synth.cancel();
+ // Clear any previous queue first. Chromium-based browsers can drop a new
+ // utterance when cancel() and speak() happen in the same task, so queue it
+ // on the next task after the cancel has completed.
+ speechActive=false;speechChunks=[];speechChunkIndex=0;
+ synth.cancel();
  speechChunks=splitSpeech(content);speechChunkIndex=0;speechActive=true;
  $("speechState").textContent="Preparing speech…";
  loadSpeechVoices();
- // Resume a suspended speech engine before queuing the first chunk.
- if(synth.paused)synth.resume();
- speakNext(locale);
+ setTimeout(()=>{
+  if(!speechActive)return;
+  loadSpeechVoices();
+  if(synth.paused)synth.resume();
+  speakNext(locale);
+ },180);
 }
 const welcomeText={
 "hi-IN":"नमस्ते! DOSESUNO में आपका स्वागत है। आप अपनी दवाई के निर्देश अपनी भाषा में समझ सकते हैं।",
