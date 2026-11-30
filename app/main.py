@@ -1,7 +1,8 @@
-import json, re, sqlite3, uuid
+import json, re, sqlite3, uuid, os, tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, HTTPException
+from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -78,3 +79,45 @@ async def ocr(file:UploadFile=File(...)):
   return {"ok":False,"text":"","message":"OCR is not installed. Enter the exact written instruction manually after verification."}
  except Exception:
   return {"ok":False,"text":"","message":"Image could not be read reliably. Try a clearer photo or ask a pharmacist."}
+
+
+# Local Whisper model is loaded only when the first audio transcription is requested.
+_whisper_model = None
+def _transcribe_local_audio(audio_path: str, language: str | None):
+ global _whisper_model
+ from faster_whisper import WhisperModel
+ if _whisper_model is None:
+  model_name=os.getenv("DOSESUNO_WHISPER_MODEL","base")
+  _whisper_model=WhisperModel(model_name,device="cpu",compute_type="int8")
+ segments,info=_whisper_model.transcribe(audio_path,language=language,beam_size=1,vad_filter=True)
+ transcript=" ".join(segment.text.strip() for segment in segments).strip()
+ return transcript, info.language
+
+@app.post("/api/transcribe")
+async def transcribe(file: UploadFile=File(...), language: str="auto"):
+ data=await file.read()
+ if not data: raise HTTPException(400,"No audio was received.")
+ if len(data)>20*1024*1024: raise HTTPException(413,"Audio must be under 20 MB.")
+ suffix=".webm"
+ content_type=(file.content_type or "").lower()
+ if "mp4" in content_type or "m4a" in content_type: suffix=".mp4"
+ elif "ogg" in content_type: suffix=".ogg"
+ elif "wav" in content_type: suffix=".wav"
+ elif "mpeg" in content_type or "mp3" in content_type: suffix=".mp3"
+ language_map={"hi-IN":"hi","en-IN":"en","mr-IN":"mr","gu-IN":"gu","bn-IN":"bn","ta-IN":"ta","te-IN":"te","kn-IN":"kn","ml-IN":"ml","pa-IN":"pa","ur-IN":"ur"}
+ whisper_language=language_map.get(language)
+ temp_path=None
+ try:
+  with tempfile.NamedTemporaryFile(delete=False,suffix=suffix) as tmp:
+   tmp.write(data); temp_path=tmp.name
+  transcript,detected=await run_in_threadpool(_transcribe_local_audio,temp_path,whisper_language)
+  if not transcript:
+   return {"ok":False,"text":"","language":detected,"message":"No clear speech was detected. Please record again or type the explanation."}
+  return {"ok":True,"text":transcript,"language":detected,"message":"Local Whisper draft. Review and correct every word before using it."}
+ except ImportError:
+  raise HTTPException(503,"Local Whisper is not installed. Install it with: pip install -r requirements-whisper.txt")
+ except Exception as exc:
+  raise HTTPException(500,"Local transcription failed. Check the audio and Whisper installation, then try again.")
+ finally:
+  if temp_path and os.path.exists(temp_path):
+   os.remove(temp_path)
