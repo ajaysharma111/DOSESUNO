@@ -122,9 +122,14 @@ async function translatePrescription(){
   const r=await fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,source_language:$("sourceLanguage").value,target_language:$("language").value})});
   const d=await r.json();
   if(!r.ok)throw Error(d.detail||"Translation unavailable");
-  $("translated").value=d.translation;$("ocrmsg").textContent=d.message;toast("Language draft ready. Listen and verify professionally.");
+  if(!d.translation||!String(d.translation).trim())throw Error("The translation service returned no translated text.");
+  $("translated").value=d.translation;
+  $("ocrmsg").textContent=(d.message||"Translation ready.")+" Playing the explanation aloud now.";
+  // Explain now both displays and speaks the translated text.
+  speak(d.translation,$("language").value);
+  toast("Translation ready. Playing it aloud now; use Stop speech if needed.");
  }catch(e){
-  $("translated").value="";$("ocrmsg").textContent=e.message+" Original text remains unchanged. No translation was guessed.";toast("Offline language model unavailable.");
+  $("translated").value="";$("ocrmsg").textContent=e.message+" Original text remains unchanged. No translation was guessed.";toast("Could not translate or play the explanation. Check the message above.");
  }
 }
 function sayTranslation(){const text=$("translated").value.trim();if(!text)return toast("Translate the verified OCR text first.");speak(text,$("language").value)}
