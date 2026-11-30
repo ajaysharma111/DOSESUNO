@@ -8,7 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 BASE=Path(__file__).resolve().parent
-DB=BASE/"dosesuno.db"
+DB=Path(os.getenv("DOSESUNO_DB_PATH",str(BASE/"dosesuno.db")))
+DB.parent.mkdir(parents=True,exist_ok=True)
 app=FastAPI(title="DOSESUNO API",version="1.0")
 app.mount("/static",StaticFiles(directory=BASE/"static"),name="static")
 def now(): return datetime.now(timezone.utc).isoformat()
