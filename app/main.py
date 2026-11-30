@@ -1,4 +1,4 @@
-import json, re, sqlite3, uuid, os, tempfile
+import json, re, sqlite3, uuid, os, tempfile, logging
 from datetime import datetime, timezone
 from pathlib import Path
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
@@ -87,9 +87,9 @@ def _transcribe_local_audio(audio_path: str, language: str | None):
  global _whisper_model
  from faster_whisper import WhisperModel
  if _whisper_model is None:
-  model_name=os.getenv("DOSESUNO_WHISPER_MODEL","base")
+  model_name=os.getenv("DOSESUNO_WHISPER_MODEL","small")
   _whisper_model=WhisperModel(model_name,device="cpu",compute_type="int8")
- segments,info=_whisper_model.transcribe(audio_path,language=language,beam_size=1,vad_filter=True)
+ segments,info=_whisper_model.transcribe(audio_path,language=language,beam_size=5,vad_filter=True,condition_on_previous_text=False)
  transcript=" ".join(segment.text.strip() for segment in segments).strip()
  return transcript, info.language
 
@@ -117,7 +117,8 @@ async def transcribe(file: UploadFile=File(...), language: str=Form("auto")):
  except ImportError:
   raise HTTPException(503,"Local Whisper is not installed. Install it with: pip install -r requirements-whisper.txt")
  except Exception as exc:
-  raise HTTPException(500,"Local transcription failed. Check the audio and Whisper installation, then try again.")
+  logging.exception("DOSESUNO Whisper transcription failed")
+  raise HTTPException(500,"Local transcription failed. Check the backend terminal for details.")
  finally:
   if temp_path and os.path.exists(temp_path):
    os.remove(temp_path)
