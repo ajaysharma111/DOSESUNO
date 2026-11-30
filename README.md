@@ -71,3 +71,20 @@ Only install pairs that the Argos catalogue actually provides. For other languag
 ### Privacy boundary
 
 The prescription image is not saved. Teach-back reports are stored in a local SQLite database and include the written instruction and patient's explanation. This hackathon prototype has no patient authentication, encryption, access controls, or retention policy; use fictional/sample data for public demos and do not upload real identifiable patient records.
+
+
+## Run with Docker (one command)
+
+Docker and Docker Compose are required. From the repository root:
+
+```bash
+docker compose up --build
+```
+
+Open http://localhost:8000. Check http://localhost:8000/api/health for the health response. Stop with `Ctrl+C`; run in the background with `docker compose up --build -d`, and stop with `docker compose down`.
+
+The Compose setup builds the FastAPI app, installs the optional local Tesseract OCR engine with English and Hindi language data, and stores the SQLite database in a named Docker volume so reports persist across container rebuilds. It does not bundle the optional Whisper speech model or Argos translation language models; install those separately if you need those optional local features. Browser speech recognition and Wispr Flow remain separate voice-input options.
+
+For a clean rebuild: `docker compose down` then `docker compose up --build`. To also erase stored local reports, run `docker compose down -v` (this permanently deletes the Docker database volume).
+
+**Demo privacy:** use synthetic/sample prescriptions only. The prototype does not provide authentication, encryption, role-based access, or a patient-data retention workflow.
