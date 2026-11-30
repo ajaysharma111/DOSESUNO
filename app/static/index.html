@@ -26,7 +26,7 @@ const $=id=>document.getElementById(id);let rec=null,busy=false;
 function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),2500)}
 function mode(m){$("patient").classList.toggle("hidden",m!=="patient");$("pharmacist").classList.toggle("hidden",m!=="pharmacist");$("pt").classList.toggle("active",m==="patient");$("ph").classList.toggle("active",m==="pharmacist");if(m==="pharmacist")reports()}
-function speak(t){if(!("speechSynthesis"in window)){toast("Speech playback unavailable in this browser. Use device accessibility speech.");return}speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(t);u.lang=$("language").value;u.rate=.88;let voices=speechSynthesis.getVoices();let wanted=$("language").value.toLowerCase();let voice=voices.find(v=>v.lang.toLowerCase()===wanted)||voices.find(v=>v.lang.toLowerCase().startsWith(wanted.split("-")[0]));if(voice)u.voice=voice;speechSynthesis.speak(u)}
+function speak(t,locale=$("language").value){if(!("speechSynthesis"in window)){toast("Speech playback unavailable in this browser. Use device accessibility speech.");return}speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(t);u.lang=locale;u.rate=.88;let voices=speechSynthesis.getVoices();let wanted=locale.toLowerCase();let voice=voices.find(v=>v.lang.toLowerCase()===wanted)||voices.find(v=>v.lang.toLowerCase().startsWith(wanted.split("-")[0]));if(voice)u.voice=voice;speechSynthesis.speak(u)}
 const welcomeText={
 "hi-IN":"नमस्ते! DOSESUNO में आपका स्वागत है। आप अपनी दवाई के निर्देश अपनी भाषा में समझ सकते हैं।",
 "en-IN":"Namaste! Welcome to DOSESUNO. You can understand your medicine instructions in your preferred language.",
@@ -45,7 +45,7 @@ const welcomeText={
 function welcome(){speak(welcomeText[$("language").value]||welcomeText["en-IN"])}
 $("language").addEventListener("change",()=>{if(busy){try{rec.stop()}catch(e){}}});
 function demo(){$("medicine").value="Medicine A (fictional demo)";$("instruction").value="One tablet after breakfast.";$("words").value="Main subah ek aur raat ko ek tablet lunga.";$("ocrmsg").textContent="Loaded fictional sample data. This is not a real prescription.";speak("This is a fictional example. The instruction says one tablet after breakfast.")}
-function sayInstruction(){if(!$("instruction").value.trim())return toast("Enter an instruction first.");speak($("instruction").value)}
+function sayInstruction(){if(!$("instruction").value.trim())return toast("Enter an instruction first.");speak($("instruction").value,$("sourceLanguage").value)}
 async function translatePrescription(){
  const text=$("instruction").value.trim();
  if(!text)return toast("Upload a photo or enter the exact text first.");
