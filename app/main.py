@@ -1,0 +1,80 @@
+import json, re, sqlite3, uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+BASE=Path(__file__).resolve().parent
+DB=BASE/"dosesuno.db"
+app=FastAPI(title="DOSESUNO API",version="1.0")
+app.mount("/static",StaticFiles(directory=BASE/"static"),name="static")
+def now(): return datetime.now(timezone.utc).isoformat()
+def db():
+ c=sqlite3.connect(DB); c.row_factory=sqlite3.Row; return c
+@app.on_event("startup")
+def init():
+ with db() as c:
+  c.execute("""CREATE TABLE IF NOT EXISTS reports(
+  id TEXT PRIMARY KEY, language TEXT, medicine TEXT, instruction TEXT, patient_words TEXT,
+  outcome TEXT, reason TEXT, questions TEXT, reviewed INTEGER DEFAULT 0, created TEXT)""")
+class Compare(BaseModel):
+ language:str="en-IN"
+ medicine:str=Field(default="Medicine",max_length=120)
+ instruction:str=Field(min_length=3,max_length=1000)
+ patient_words:str=Field(min_length=1,max_length=2000)
+class Review(BaseModel): reviewed:bool=True
+def comparison(p,u):
+ p=re.sub(r"\s+"," ",p.lower()).strip(); u=re.sub(r"\s+"," ",u.lower()).strip()
+ once=["once daily","once a day","after breakfast","breakfast ke baad","nashta ke baad","only morning","sirf subah"]
+ extra=["at night","in the night","raat ko","raat mein","aur raat","twice","two times","subah ek aur raat"]
+ if any(x in p for x in once) and any(x in u for x in extra):
+  return "needs_clarification","Your explanation appears to add a night dose that is not stated in the displayed instruction.",["Did you mean an additional dose at night?","Please confirm the intended frequency with your pharmacist or prescriber."]
+ if len(u.split())<3 or any(x in u for x in ["not sure","don't know","pata nahi","shayad","maybe","samajh nahi","manassilaayilla","artham kaaledu","samajla nahi","bujhte parchi na","samajh nahi aaya","pata nahin"]):
+  return "unclear","The response is too short or uncertain to compare reliably.",["Please explain in your own words, or ask a pharmacist to explain."]
+ a=set(re.findall(r"[a-z0-9\u0900-\u097f]+",p)); b=set(re.findall(r"[a-z0-9\u0900-\u097f]+",u))
+ meaningful={x for x in a if len(x)>2}; overlap=len(meaningful&b)/max(1,len(meaningful))
+ if overlap>=.45:
+  return "appears_understood","Some key wording matches the displayed instruction. This is not clinical verification.",[]
+ return "unclear","The system cannot reliably establish whether the explanation matches. It will not guess.",["Please repeat the instruction or ask a pharmacist or prescriber."]
+@app.get("/")
+def home(): return FileResponse(BASE/"static"/"index.html")
+@app.get("/api/health")
+def health(): return {"ok":True,"app":"dosesuno","mode":"prototype"}
+@app.post("/api/compare")
+def compare(x:Compare):
+ outcome,reason,questions=comparison(x.instruction,x.patient_words)
+ rid="DS-"+uuid.uuid4().hex[:8].upper()
+ with db() as c:
+  c.execute("INSERT INTO reports VALUES(?,?,?,?,?,?,?,?,0,?)",(rid,x.language,x.medicine,x.instruction,x.patient_words,outcome,reason,json.dumps(questions),now()))
+ return {"id":rid,"outcome":outcome,"reason":reason,"questions":questions}
+@app.get("/api/reports")
+def reports():
+ with db() as c: rows=c.execute("SELECT * FROM reports ORDER BY created DESC").fetchall()
+ out=[]
+ for r in rows:
+  d=dict(r); d["questions"]=json.loads(d["questions"]); d["reviewed"]=bool(d["reviewed"]); out.append(d)
+ return out
+@app.patch("/api/reports/{rid}/review")
+def review(rid:str,x:Review):
+ with db() as c:
+  cur=c.execute("UPDATE reports SET reviewed=? WHERE id=?",(int(x.reviewed),rid))
+  if not cur.rowcount: raise HTTPException(404,"Report not found")
+  r=c.execute("SELECT * FROM reports WHERE id=?",(rid,)).fetchone()
+ d=dict(r); d["questions"]=json.loads(d["questions"]); d["reviewed"]=bool(d["reviewed"]); return d
+@app.post("/api/ocr")
+async def ocr(file:UploadFile=File(...)):
+ if not file.content_type or not file.content_type.startswith("image/"): raise HTTPException(400,"Upload an image.")
+ data=await file.read()
+ if len(data)>8*1024*1024: raise HTTPException(413,"Image must be under 8 MB.")
+ try:
+  from PIL import Image
+  import pytesseract, io
+  text=pytesseract.image_to_string(Image.open(io.BytesIO(data)).convert("RGB")).strip()
+  if len(text)<8: return {"ok":False,"text":"","message":"Could not read clearly. Upload a clearer image or ask a pharmacist."}
+  return {"ok":True,"text":text,"message":"OCR draft only. Verify every word against the original or with a pharmacist."}
+ except ImportError:
+  return {"ok":False,"text":"","message":"OCR is not installed. Enter the exact written instruction manually after verification."}
+ except Exception:
+  return {"ok":False,"text":"","message":"Image could not be read reliably. Try a clearer photo or ask a pharmacist."}
