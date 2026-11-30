@@ -27,25 +27,30 @@ function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&l
 function toast(s){$("toast").textContent=s;$("toast").classList.add("show");setTimeout(()=>$("toast").classList.remove("show"),3500)}
 function mode(m){$("patient").classList.toggle("hidden",m!=="patient");$("pharmacist").classList.toggle("hidden",m!=="pharmacist");$("pt").classList.toggle("active",m==="patient");$("ph").classList.toggle("active",m==="pharmacist");if(m==="pharmacist")reports()}
 
-/* Text-to-speech: wait for device voices when available, select a language match,
-   retain the system default as fallback, and expose playback errors to the user. */
+/* Text-to-speech: use the browser's native speech engine without forcing
+   an unrelated fallback voice. Chromium may need cancel() and speak() in
+   separate tasks; resume() after queueing also handles a suspended engine. */
 let speechVoices=[];
 let speechChunks=[];
 let speechChunkIndex=0;
 let speechActive=false;
-function loadSpeechVoices(){if("speechSynthesis"in window)speechVoices=window.speechSynthesis.getVoices()||[];return speechVoices}
+let speechRunId=0;
+function loadSpeechVoices(){
+ if(!("speechSynthesis"in window))return [];
+ speechVoices=window.speechSynthesis.getVoices()||[];
+ return speechVoices;
+}
 if("speechSynthesis"in window){
  loadSpeechVoices();
  window.speechSynthesis.addEventListener?.("voiceschanged",loadSpeechVoices);
 }
 function stopSpeaking(){
- if(!("speechSynthesis"in window))return;
- speechActive=false;speechChunks=[];speechChunkIndex=0;
- window.speechSynthesis.cancel();
+ speechActive=false;speechRunId++;speechChunks=[];speechChunkIndex=0;
+ if("speechSynthesis"in window)window.speechSynthesis.cancel();
  $("speechState").textContent="Speech stopped.";
 }
-function splitSpeech(text,max=180){
- const parts=[];let remaining=String(text||"").replace(/\s+/g," ").trim();
+function splitSpeech(text,max=220){
+ const parts=[];let remaining=String(text||"").replace(/\\s+/g," ").trim();
  while(remaining.length>max){
   let cut=remaining.lastIndexOf(" ",max);
   if(cut<Math.floor(max*.55))cut=max;
@@ -54,52 +59,58 @@ function splitSpeech(text,max=180){
  if(remaining)parts.push(remaining);
  return parts;
 }
-function speakNext(locale){
- if(!speechActive||speechChunkIndex>=speechChunks.length){speechActive=false;$("speechState").textContent="Playback finished.";return}
+function speakNext(locale,runId){
+ if(!speechActive||runId!==speechRunId)return;
+ if(speechChunkIndex>=speechChunks.length){
+  speechActive=false;$("speechState").textContent="Playback finished.";return;
+ }
  const synth=window.speechSynthesis;
- const part=speechChunks[speechChunkIndex++];
- const utterance=new SpeechSynthesisUtterance(part);
+ const utterance=new SpeechSynthesisUtterance(speechChunks[speechChunkIndex++]);
  const wanted=String(locale||"en-IN").toLowerCase();
- const lang=wanted.split("-")[0];
+ const base=wanted.split("-")[0];
  const voices=loadSpeechVoices();
- const voice=voices.find(v=>v.lang.toLowerCase()===wanted)
-  ||voices.find(v=>v.lang.toLowerCase().startsWith(lang+"-"))
-  ||voices.find(v=>v.default)
-  ||voices[0];
- if(voice){utterance.voice=voice;utterance.lang=voice.lang}
- else utterance.lang=locale||"en-IN";
- utterance.rate=.9;utterance.pitch=1;
- utterance.onstart=()=>{$("speechState").textContent="Speaking ("+(voice?voice.name:utterance.lang)+")…"};
- utterance.onend=()=>speakNext(locale);
+ // Prefer a real matching voice. If none exists, let the browser choose its
+ // own default while retaining the requested language on the utterance.
+ const voice=voices.find(v=>String(v.lang).toLowerCase()===wanted)
+  ||voices.find(v=>String(v.lang).toLowerCase().startsWith(base+"-"));
+ if(voice)utterance.voice=voice;
+ utterance.lang=voice?voice.lang:(locale||"en-IN");
+ utterance.rate=.88;utterance.pitch=1;
+ utterance.onstart=()=>{
+  if(runId===speechRunId)$("speechState").textContent="Speaking ("+(voice?voice.name:"browser default voice; "+utterance.lang)+")…";
+ };
+ utterance.onend=()=>{if(runId===speechRunId)speakNext(locale,runId)};
  utterance.onerror=(event)=>{
+  if(runId!==speechRunId)return;
   speechActive=false;
-  $("speechState").textContent="Speech playback failed: "+(event.error||"unknown error")+". Try another browser or check Mac audio output.";
-  toast("Speech playback failed. Check browser audio and available system voices.");
+  $("speechState").textContent="Speech error: "+(event.error||"unknown")+". Available voices: "+loadSpeechVoices().length+".";
+  toast("Browser speech failed ("+(event.error||"unknown error")+"). Try Chrome if Brave's speech engine is unavailable.");
  };
  synth.speak(utterance);
+ // Chromium can leave speech paused after cancel or background-tab changes.
+ if(synth.paused)synth.resume();
 }
 function speak(text,locale=$("language").value){
  const content=String(text||"").trim();
  if(!content)return toast("There is no text to speak yet.");
  if(!("speechSynthesis"in window)||!("SpeechSynthesisUtterance"in window)){
-  $("speechState").textContent="This browser does not provide speech playback. Try Chrome or your Mac's Spoken Content feature.";
-  return toast("Speech playback is unavailable in this browser.");
+  $("speechState").textContent="Speech playback is not supported by this browser. Open DOSESUNO in Google Chrome.";
+  return toast("This browser does not provide speech playback.");
  }
  const synth=window.speechSynthesis;
- // Clear any previous queue first. Chromium-based browsers can drop a new
- // utterance when cancel() and speak() happen in the same task, so queue it
- // on the next task after the cancel has completed.
+ const runId=++speechRunId;
  speechActive=false;speechChunks=[];speechChunkIndex=0;
  synth.cancel();
  speechChunks=splitSpeech(content);speechChunkIndex=0;speechActive=true;
- $("speechState").textContent="Preparing speech…";
- loadSpeechVoices();
- setTimeout(()=>{
-  if(!speechActive)return;
+ const voiceCount=loadSpeechVoices().length;
+ $("speechState").textContent="Preparing speech… "+voiceCount+" system voice(s) detected.";
+ // Keep cancellation and the next speak() call in separate browser tasks.
+ window.setTimeout(()=>{
+  if(runId!==speechRunId||!speechActive)return;
   loadSpeechVoices();
-  if(synth.paused)synth.resume();
-  speakNext(locale);
- },180);
+  speakNext(locale,runId);
+  window.setTimeout(()=>{if(runId===speechRunId&&synth.paused)synth.resume()},100);
+ },300);
 }
 const welcomeText={
 "hi-IN":"नमस्ते! DOSESUNO में आपका स्वागत है। आप अपनी दवाई के निर्देश अपनी भाषा में समझ सकते हैं।",
